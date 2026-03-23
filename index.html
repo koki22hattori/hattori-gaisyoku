@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="外食記録">
+  <title>ふたりの外食記録</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #F7F5F0; --surface: #FFFFFF; --border: #E4E0D8;
+      --text: #1C1C1A; --text2: #6A6A67; --text3: #ABABAB;
+      --accent: #D4572A; --green: #3A7D5A; --amber: #C98A10; --blue: #2A6ED4;
+      --radius: 16px; --radius-sm: 10px; --tab-h: 56px;
+    }
+    html, body { height: 100%; font-family: 'Noto Sans JP', sans-serif; background: var(--bg); color: var(--text); }
+    body { min-height: 100dvh; padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom)); }
+
+    .g-wafood   { --gc:#D4572A; --gl:#FDF1ED; }
+    .g-western  { --gc:#2A6ED4; --gl:#EDF3FD; }
+    .g-chinese  { --gc:#C98A10; --gl:#FDF6E3; }
+    .g-italian  { --gc:#2E8B57; --gl:#EEF6F2; }
+    .g-french   { --gc:#7B5EA7; --gl:#F4EFFC; }
+    .g-yakiniku { --gc:#C0392B; --gl:#FDEEEE; }
+    .g-sushi    { --gc:#1A7CA8; --gl:#EAF4FA; }
+    .g-ramen    { --gc:#D47C2A; --gl:#FDF5ED; }
+    .g-cafe     { --gc:#A0522D; --gl:#F9F0EB; }
+    .g-izakaya  { --gc:#5B6FA8; --gl:#EDEFFA; }
+    .g-other    { --gc:#6A6A67; --gl:#F2F2F0; }
+
+    header {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 14px 18px 12px; position: sticky; top: 0; z-index: 500;
+    }
+    header h1 { font-size: 17px; font-weight: 700; }
+    header p  { font-size: 11px; color: var(--text3); margin-top: 2px; }
+    .status-dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--text3); margin-right:5px; vertical-align:middle; }
+    .status-dot.online { background:var(--green); animation:pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1}50%{opacity:.5} }
+
+    nav {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+      padding-bottom: env(safe-area-inset-bottom);
+      background: var(--surface); border-top: 1px solid var(--border);
+      display: flex; z-index: 600;
+    }
+    .tab { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; cursor:pointer; background:none; border:none; font-family:'Noto Sans JP',sans-serif; font-size:10px; color:var(--text3); -webkit-tap-highlight-color:transparent; transition:color .15s; }
+    .tab.active { color: var(--accent); }
+    .tab-icon { font-size: 20px; }
+
+    .page { display:none; padding:16px 14px 8px; max-width:560px; margin:0 auto; }
+    .page.active { display:block; }
+
+    /* 地図ページ */
+    #page-map { display:none; padding:0; max-width:none; margin:0; position:relative; height:calc(100dvh - 50px - var(--tab-h) - env(safe-area-inset-bottom)); }
+    #page-map.active { display:block; }
+    #map { width:100%; height:100%; z-index:1; }
+
+    .map-controls { position:absolute; top:12px; right:12px; z-index:400; display:flex; flex-direction:column; gap:8px; }
+    .map-ctrl-btn { width:44px; height:44px; border-radius:50%; background:white; border:none; box-shadow:0 2px 8px rgba(0,0,0,.2); font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center; -webkit-tap-highlight-color:transparent; transition:transform .1s; }
+    .map-ctrl-btn:active { transform:scale(.92); }
+    .map-ctrl-btn.active { background:#EDF3FD; }
+
+    /* 地図上の絞り込みバー */
+    .map-filter-bar {
+      position: absolute; top: 12px; left: 12px; right: 68px; z-index: 400;
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .map-filter-bar::-webkit-scrollbar { display: none; }
+    .map-chip {
+      flex-shrink: 0; padding: 6px 12px; border-radius: 20px;
+      background: white; border: 1.5px solid var(--border);
+      font-family: 'Noto Sans JP', sans-serif; font-size: 12px; font-weight: 700;
+      color: var(--text2); cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.12);
+      -webkit-tap-highlight-color: transparent; transition: all .15s; white-space: nowrap;
+    }
+    .map-chip.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+    /* ボトムシート */
+    #bottom-sheet {
+      position:absolute; bottom:0; left:0; right:0; z-index:400;
+      background:var(--surface); border-radius:20px 20px 0 0;
+      box-shadow:0 -4px 24px rgba(0,0,0,.15);
+      transform:translateY(calc(100% - 72px));
+      transition:transform .3s cubic-bezier(.25,.8,.25,1);
+      max-height:80%; display:flex; flex-direction:column;
+    }
+    #bottom-sheet.open { transform:translateY(0); }
+    .sheet-handle { padding:12px 0 8px; display:flex; align-items:center; justify-content:center; cursor:pointer; flex-shrink:0; }
+    .sheet-handle-bar { width:40px; height:4px; background:var(--border); border-radius:2px; }
+    .sheet-header { padding:0 16px 10px; display:flex; align-items:center; justify-content:space-between; flex-shrink:0; }
+    .sheet-title { font-size:14px; font-weight:700; }
+    .sheet-count { font-size:12px; color:var(--text3); }
+    .sheet-list { overflow-y:auto; flex:1; padding:0 14px calc(env(safe-area-inset-bottom) + 8px); -webkit-overflow-scrolling:touch; }
+
+    /* 地図ピンの凡例 */
+    .map-legend {
+      position: absolute; bottom: 80px; left: 12px; z-index: 400;
+      background: white; border-radius: 10px; padding: 8px 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,.15); font-size: 11px; color: var(--text2);
+    }
+    .legend-row { display:flex; align-items:center; gap:6px; margin-bottom:3px; }
+    .legend-row:last-child { margin-bottom:0; }
+
+    /* Leafletポップアップ */
+    .leaflet-popup-content-wrapper { border-radius:14px !important; box-shadow:0 4px 20px rgba(0,0,0,.18) !important; font-family:'Noto Sans JP',sans-serif !important; padding:0 !important; }
+    .leaflet-popup-content { margin:0 !important; }
+    .popup-inner { padding:14px 16px; min-width:200px; }
+    .popup-name { font-size:15px; font-weight:700; margin-bottom:5px; }
+    .popup-badges { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+    .popup-genre { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px; }
+    .popup-who { display:inline-block; font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px; }
+    .popup-row { font-size:12px; color:#6A6A67; margin-bottom:3px; }
+    .popup-actions { display:flex; gap:8px; margin-top:10px; }
+    .popup-btn { flex:1; padding:8px 4px; border-radius:8px; border:none; font-family:'Noto Sans JP',sans-serif; font-size:12px; font-weight:700; cursor:pointer; }
+    .popup-btn.map { background:#EDF3FD; color:#2A6ED4; }
+    .popup-btn.nav { background:#EEF6F2; color:#3A7D5A; }
+
+    /* 統計 */
+    .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:16px; }
+    .stat { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:12px 8px; text-align:center; }
+    .stat-val { font-size:19px; font-weight:700; }
+    .stat-lbl { font-size:10px; color:var(--text3); margin-top:2px; }
+
+    /* フォーム */
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:18px 16px; margin-bottom:16px; }
+    .card-title { font-size:12px; font-weight:700; color:var(--text2); letter-spacing:.06em; margin-bottom:14px; }
+    .form-row { display:grid; gap:10px; margin-bottom:10px; }
+    .form-row.col2 { grid-template-columns:1fr 1fr; }
+    .field label { display:block; font-size:11px; font-weight:500; color:var(--text2); margin-bottom:5px; }
+    .field input, .field select, .field textarea { width:100%; padding:10px 12px; font-size:15px; font-family:'Noto Sans JP',sans-serif; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text); -webkit-appearance:none; outline:none; transition:border-color .15s; }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color:var(--accent); }
+    .field textarea { resize:none; height:60px; }
+    .field-hint { font-size:11px; color:var(--text3); margin-top:4px; }
+
+    /* 誰と行ったかボタン */
+    .who-selector { display:flex; gap:8px; margin-bottom:10px; }
+    .who-btn {
+      flex:1; padding:10px 4px; border-radius:var(--radius-sm);
+      border:2px solid var(--border); background:none;
+      font-family:'Noto Sans JP',sans-serif; font-size:13px; font-weight:700;
+      cursor:pointer; color:var(--text2); -webkit-tap-highlight-color:transparent;
+      transition:all .15s; text-align:center;
+    }
+    /* とんちん：丸 */
+    .who-btn[data-who="tontin"].active  { border-color:#2A6ED4; background:#EDF3FD; color:#2A6ED4; }
+    /* たんたん：四角（ダイヤ） */
+    .who-btn[data-who="tantan"].active  { border-color:#D4572A; background:#FDF1ED; color:#D4572A; }
+    /* ふたり：星 */
+    .who-btn[data-who="futari"].active  { border-color:#C98A10; background:#FDF6E3; color:#C98A10; }
+    .who-shape { font-size:16px; margin-right:4px; }
+
+    .rating-row { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+    .rating-who { font-size:12px; font-weight:700; color:var(--text2); width:56px; flex-shrink:0; }
+    .stars-wrap { display:flex; gap:2px; }
+    .star { font-size:28px; cursor:pointer; color:#DDD; transition:color .1s,transform .1s; user-select:none; -webkit-tap-highlight-color:transparent; line-height:1; }
+    .star.on { color:#F5A623; }
+    .star:active { transform:scale(.85); }
+    .rating-score { font-size:12px; color:var(--text3); min-width:24px; }
+    .btn-add { width:100%; padding:14px; font-size:16px; font-weight:700; font-family:'Noto Sans JP',sans-serif; background:var(--accent); color:white; border:none; border-radius:var(--radius-sm); cursor:pointer; margin-top:12px; transition:opacity .15s,transform .1s; -webkit-tap-highlight-color:transparent; }
+    .btn-add:active { opacity:.85; transform:scale(.98); }
+    .btn-add:disabled { opacity:.5; }
+
+    /* 一覧ページの絞り込み */
+    .filter-section { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 14px; margin-bottom:12px; }
+    .filter-section-title { font-size:11px; font-weight:700; color:var(--text2); letter-spacing:.05em; margin-bottom:10px; }
+    .filter-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+    .filter-row:last-child { margin-bottom:0; }
+    .chip {
+      padding:5px 12px; border-radius:20px; border:1.5px solid var(--border);
+      background:none; font-family:'Noto Sans JP',sans-serif; font-size:12px; font-weight:700;
+      color:var(--text2); cursor:pointer; -webkit-tap-highlight-color:transparent; transition:all .15s;
+    }
+    .chip.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .chip.who-tontin.active  { background:#2A6ED4; border-color:#2A6ED4; }
+    .chip.who-tantan.active  { background:#D4572A; border-color:#D4572A; }
+    .chip.who-futari.active  { background:#C98A10; border-color:#C98A10; }
+    .filter-search { display:flex; gap:8px; margin-bottom:8px; }
+    .filter-search input { flex:1; padding:9px 12px; font-size:14px; font-family:'Noto Sans JP',sans-serif; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text); -webkit-appearance:none; outline:none; }
+    .filter-search select { padding:9px 10px; font-size:13px; font-family:'Noto Sans JP',sans-serif; background:var(--bg); border:1px solid var(--border); border-radius:var(--radius-sm); color:var(--text); -webkit-appearance:none; outline:none; }
+
+    /* 記録カード */
+    .entry { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px 14px 10px; margin-bottom:10px; position:relative; border-left:4px solid var(--gc,var(--border)); }
+    .entry-top { display:flex; gap:10px; align-items:flex-start; }
+    .entry-body { flex:1; min-width:0; }
+    .entry-name-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+    .entry-name { font-size:15px; font-weight:700; }
+    .entry-genre { display:inline-block; font-size:10px; font-weight:700; background:var(--gl,#EEE); color:var(--gc,#666); padding:2px 8px; border-radius:20px; }
+    /* 誰と行ったかバッジ */
+    .entry-who {
+      display:inline-flex; align-items:center; gap:3px;
+      font-size:10px; font-weight:700; padding:2px 8px; border-radius:20px;
+    }
+    .entry-who.tontin  { background:#EDF3FD; color:#2A6ED4; }
+    .entry-who.tantan  { background:#FDF1ED; color:#D4572A; }
+    .entry-who.futari  { background:#FDF6E3; color:#C98A10; }
+    .entry-date { font-size:11px; color:var(--text3); margin-top:4px; }
+    .entry-stars { font-size:12px; color:var(--text2); margin-top:5px; line-height:2; }
+    .entry-note { font-size:12px; color:var(--text2); margin-top:4px; font-style:italic; }
+    .entry-right { text-align:right; flex-shrink:0; }
+    .entry-price { font-size:17px; font-weight:700; }
+    .entry-avg { font-size:12px; color:var(--amber); font-weight:700; margin-top:3px; }
+    .del-btn { position:absolute; top:10px; right:10px; background:none; border:none; cursor:pointer; color:var(--text3); font-size:18px; padding:4px; -webkit-tap-highlight-color:transparent; }
+    .entry-actions { display:flex; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--border); }
+    .action-btn { flex:1; display:flex; align-items:center; justify-content:center; gap:5px; padding:8px 4px; border-radius:var(--radius-sm); border:1px solid var(--border); background:none; font-family:'Noto Sans JP',sans-serif; font-size:12px; font-weight:700; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .action-btn .btn-icon { font-size:14px; }
+    .action-btn.map-btn { color:var(--blue); border-color:#B5D4F4; background:#EDF3FD; }
+    .action-btn.nav-btn { color:var(--green); border-color:#9FE1CB; background:#EEF6F2; }
+
+    /* グラフ */
+    .graph-tabs { display:flex; gap:6px; margin-bottom:14px; }
+    .gtab { flex:1; padding:8px; font-size:13px; font-weight:500; font-family:'Noto Sans JP',sans-serif; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); cursor:pointer; color:var(--text2); -webkit-tap-highlight-color:transparent; transition:all .15s; }
+    .gtab.active { background:var(--accent); color:white; border-color:var(--accent); }
+    .chart-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:16px; margin-bottom:14px; }
+    .chart-title { font-size:13px; font-weight:700; color:var(--text2); margin-bottom:12px; }
+    .chart-wrap { position:relative; height:200px; }
+
+    .toast { position:fixed; bottom:calc(var(--tab-h) + 16px + env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%) translateY(60px); background:var(--text); color:white; padding:10px 20px; border-radius:20px; font-size:13px; font-weight:500; transition:transform .3s; z-index:999; white-space:nowrap; }
+    .toast.show { transform:translateX(-50%) translateY(0); }
+    .empty { text-align:center; padding:40px 0; color:var(--text3); font-size:14px; }
+    .section-lbl { font-size:12px; font-weight:700; color:var(--text2); letter-spacing:.05em; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>🍽 ふたりの外食記録</h1>
+  <p><span class="status-dot" id="status-dot"></span><span id="status-txt">接続中...</span></p>
+</header>
+
+<!-- ページ①：追加 -->
+<div class="page active" id="page-add">
+  <div class="stats">
+    <div class="stat"><div class="stat-val" id="st-count">—</div><div class="stat-lbl">件数</div></div>
+    <div class="stat"><div class="stat-val" id="st-avg">—</div><div class="stat-lbl">平均金額</div></div>
+    <div class="stat"><div class="stat-val" id="st-rate">—</div><div class="stat-lbl">平均評価</div></div>
+  </div>
+  <div class="card">
+    <div class="card-title">新しいお店を追加</div>
+
+    <!-- 誰と行ったか選択 -->
+    <!-- ピン形状と対応：丸＝とんちん、ひし形＝たんたん、星＝ふたり -->
+    <div class="form-row">
+      <div class="field">
+        <label>誰と行った？ *</label>
+        <div class="who-selector">
+          <button class="who-btn" data-who="tontin"><span class="who-shape">●</span>とんちん</button>
+          <button class="who-btn" data-who="tantan"><span class="who-shape">◆</span>たんたん</button>
+          <button class="who-btn" data-who="futari"><span class="who-shape">★</span>ふたり</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="form-row col2">
+      <div class="field"><label>店名 *</label><input type="text" id="f-name" placeholder="例：山田うどん"></div>
+      <div class="field">
+        <label>ジャンル</label>
+        <select id="f-genre">
+          <option value="">選択...</option>
+          <option value="和食">和食</option><option value="洋食">洋食</option>
+          <option value="中華">中華</option><option value="イタリアン">イタリアン</option>
+          <option value="フレンチ">フレンチ</option><option value="焼肉・BBQ">焼肉・BBQ</option>
+          <option value="寿司">寿司</option><option value="ラーメン・麺類">ラーメン・麺類</option>
+          <option value="カフェ・スイーツ">カフェ・スイーツ</option>
+          <option value="居酒屋">居酒屋</option><option value="その他">その他</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-row col2">
+      <div class="field"><label>日付</label><input type="date" id="f-date"></div>
+      <div class="field"><label>合計金額（円）*</label><input type="number" id="f-price" placeholder="例：4800" min="0" inputmode="numeric"></div>
+    </div>
+    <div class="form-row">
+      <div class="field">
+        <label>住所（地図ピン・ナビに使用）</label>
+        <input type="text" id="f-address" placeholder="例：愛知県豊川市〇〇町1-2">
+        <div class="field-hint">入力すると地図にピンが立ちます</div>
+      </div>
+    </div>
+    <div style="margin:12px 0 10px;">
+      <div class="rating-row"><span class="rating-who">とんちん</span><div class="stars-wrap" id="stars-me"></div><span class="rating-score" id="score-me"></span></div>
+      <div class="rating-row"><span class="rating-who">たんたん</span><div class="stars-wrap" id="stars-sp"></div><span class="rating-score" id="score-sp"></span></div>
+    </div>
+    <div class="field"><label>メモ（任意）</label><textarea id="f-note" placeholder="雰囲気、おすすめ、また行きたいかなど..."></textarea></div>
+    <button class="btn-add" id="btn-add">追加する</button>
+  </div>
+</div>
+
+<!-- ページ②：地図 -->
+<div id="page-map">
+  <div id="map"></div>
+  <div class="map-controls">
+    <button class="map-ctrl-btn" id="gps-map-btn">📍</button>
+    <button class="map-ctrl-btn" id="fit-btn">🗺</button>
+  </div>
+
+  <!-- 地図上の絞り込みチップ（横スクロール） -->
+  <div class="map-filter-bar" id="map-filter-bar">
+    <button class="map-chip active" data-who="all">すべて</button>
+    <button class="map-chip" data-who="tontin">● とんちん</button>
+    <button class="map-chip" data-who="tantan">◆ たんたん</button>
+    <button class="map-chip" data-who="futari">★ ふたり</button>
+  </div>
+
+  <!-- ピン形状の凡例 -->
+  <div class="map-legend">
+    <div class="legend-row"><span style="font-size:13px;">●</span> とんちん（丸）</div>
+    <div class="legend-row"><span style="font-size:13px;">◆</span> たんたん（ひし形）</div>
+    <div class="legend-row"><span style="font-size:13px;">★</span> ふたり（星）</div>
+  </div>
+
+  <div id="bottom-sheet">
+    <div class="sheet-handle" id="sheet-handle"><div class="sheet-handle-bar"></div></div>
+    <div class="sheet-header">
+      <span class="sheet-title">📋 行ったお店</span>
+      <span class="sheet-count" id="sheet-count"></span>
+    </div>
+    <div class="sheet-list" id="sheet-list"></div>
+  </div>
+</div>
+
+<!-- ページ③：一覧 -->
+<div class="page" id="page-list">
+  <!-- 絞り込みパネル -->
+  <div class="filter-section">
+    <div class="filter-section-title">絞り込み</div>
+
+    <!-- テキスト検索＋ソート -->
+    <div class="filter-search">
+      <input type="text" id="search" placeholder="🔍 店名・住所で検索...">
+      <select id="sort-by">
+        <option value="date">新しい順</option>
+        <option value="price-d">金額↑</option>
+        <option value="price-a">金額↓</option>
+        <option value="rating">評価↑</option>
+      </select>
+    </div>
+
+    <!-- 誰と行ったか -->
+    <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px;">誰と</div>
+    <div class="filter-row" id="who-chips">
+      <button class="chip who-all active" data-filter="who" data-val="all">すべて</button>
+      <button class="chip who-tontin" data-filter="who" data-val="tontin">● とんちん</button>
+      <button class="chip who-tantan" data-filter="who" data-val="tantan">◆ たんたん</button>
+      <button class="chip who-futari" data-filter="who" data-val="futari">★ ふたり</button>
+    </div>
+
+    <!-- ジャンル絞り込み -->
+    <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px;margin-top:8px;">ジャンル</div>
+    <div class="filter-row" id="genre-chips">
+      <button class="chip active" data-filter="genre" data-val="all">すべて</button>
+      <button class="chip" data-filter="genre" data-val="和食">和食</button>
+      <button class="chip" data-filter="genre" data-val="洋食">洋食</button>
+      <button class="chip" data-filter="genre" data-val="中華">中華</button>
+      <button class="chip" data-filter="genre" data-val="イタリアン">伊</button>
+      <button class="chip" data-filter="genre" data-val="フレンチ">仏</button>
+      <button class="chip" data-filter="genre" data-val="焼肉・BBQ">焼肉</button>
+      <button class="chip" data-filter="genre" data-val="寿司">寿司</button>
+      <button class="chip" data-filter="genre" data-val="ラーメン・麺類">麺類</button>
+      <button class="chip" data-filter="genre" data-val="カフェ・スイーツ">カフェ</button>
+      <button class="chip" data-filter="genre" data-val="居酒屋">居酒屋</button>
+      <button class="chip" data-filter="genre" data-val="その他">その他</button>
+    </div>
+
+    <!-- 評価フィルター -->
+    <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:6px;margin-top:8px;">評価</div>
+    <div class="filter-row" id="rating-chips">
+      <button class="chip active" data-filter="rating" data-val="all">すべて</button>
+      <button class="chip" data-filter="rating" data-val="5">★5</button>
+      <button class="chip" data-filter="rating" data-val="4">★4以上</button>
+      <button class="chip" data-filter="rating" data-val="3">★3以上</button>
+    </div>
+  </div>
+
+  <div class="section-lbl" id="list-count"></div>
+  <div id="entries"><div class="empty">読み込み中...</div></div>
+</div>
+
+<!-- ページ④：グラフ -->
+<div class="page" id="page-graph">
+  <div class="graph-tabs">
+    <button class="gtab active" data-mode="week">週別</button>
+    <button class="gtab" data-mode="month">月別</button>
+  </div>
+  <div class="chart-card"><div class="chart-title" id="chart1-title">週別 合計金額</div><div class="chart-wrap"><canvas id="chart-price"></canvas></div></div>
+  <div class="chart-card"><div class="chart-title" id="chart2-title">週別 平均評価</div><div class="chart-wrap"><canvas id="chart-rate"></canvas></div></div>
+  <div class="chart-card"><div class="chart-title">誰と行った？別 合計金額</div><div class="chart-wrap"><canvas id="chart-who"></canvas></div></div>
+  <div class="chart-card"><div class="chart-title">ジャンル別 合計金額</div><div class="chart-wrap" style="height:240px;"><canvas id="chart-genre"></canvas></div></div>
+</div>
+
+<nav>
+  <button class="tab active" data-tab="add"><span class="tab-icon">＋</span>追加</button>
+  <button class="tab" data-tab="map"><span class="tab-icon">🗺</span>地図</button>
+  <button class="tab" data-tab="list"><span class="tab-icon">📋</span>一覧</button>
+  <button class="tab" data-tab="graph"><span class="tab-icon">📊</span>グラフ</button>
+</nav>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getFirestore, collection, addDoc, onSnapshot,
+         deleteDoc, doc, serverTimestamp, query, orderBy }
+  from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCiZTrQC1SivF1zdN5Kkw-gy_jW0aKypWo",
+  authDomain: "hattori-gaisyoku.firebaseapp.com",
+  projectId: "hattori-gaisyoku",
+  storageBucket: "hattori-gaisyoku.firebasestorage.app",
+  messagingSenderId: "198789402210",
+  appId: "1:198789402210:web:395e001035e70b91134b3b"
+};
+const app = initializeApp(firebaseConfig);
+const db  = getFirestore(app);
+const eatsColl = collection(db,"eats");
+
+let allData=[], starsMe=0, starsSp=0, graphMode='week';
+let chartPrice, chartRate, chartWho, chartGenre;
+let currentPos=null, leafletMap=null, mapMarkers=[], currentPosMarker=null, mapInited=false;
+
+// ── フィルター状態 ──
+// どの絞り込みが選ばれているかを管理する変数
+let filterWho   = 'all';   // 'all' | 'tontin' | 'tantan' | 'futari'
+let filterGenre = 'all';   // 'all' | ジャンル名
+let filterRating= 'all';   // 'all' | '3' | '4' | '5'
+let mapFilterWho= 'all';   // 地図タブ専用の誰フィルター
+
+// 誰と行ったかの表示設定
+const WHO_LABEL = { tontin:'とんちん', tantan:'たんたん', futari:'ふたり' };
+const WHO_COLOR = { tontin:'#2A6ED4', tantan:'#D4572A', futari:'#C98A10' };
+const WHO_BG    = { tontin:'#EDF3FD', tantan:'#FDF1ED', futari:'#FDF6E3' };
+
+const GENRE_COLOR = {'和食':'#D4572A','洋食':'#2A6ED4','中華':'#C98A10','イタリアン':'#2E8B57','フレンチ':'#7B5EA7','焼肉・BBQ':'#C0392B','寿司':'#1A7CA8','ラーメン・麺類':'#D47C2A','カフェ・スイーツ':'#A0522D','居酒屋':'#5B6FA8','その他':'#6A6A67'};
+const GENRE_LIGHT = {'和食':'#FDF1ED','洋食':'#EDF3FD','中華':'#FDF6E3','イタリアン':'#EEF6F2','フレンチ':'#F4EFFC','焼肉・BBQ':'#FDEEEE','寿司':'#EAF4FA','ラーメン・麺類':'#FDF5ED','カフェ・スイーツ':'#F9F0EB','居酒屋':'#EDEFFA','その他':'#F2F2F0'};
+const GENRE_EMOJI = {'和食':'🍱','洋食':'🍽','中華':'🥟','イタリアン':'🍝','フレンチ':'🥂','焼肉・BBQ':'🥩','寿司':'🍣','ラーメン・麺類':'🍜','カフェ・スイーツ':'☕','居酒屋':'🍺','その他':'🍴'};
+const GENRE_CLASS = {'和食':'g-wafood','洋食':'g-western','中華':'g-chinese','イタリアン':'g-italian','フレンチ':'g-french','焼肉・BBQ':'g-yakiniku','寿司':'g-sushi','ラーメン・麺類':'g-ramen','カフェ・スイーツ':'g-cafe','居酒屋':'g-izakaya','その他':'g-other'};
+
+document.getElementById('f-date').value = new Date().toISOString().split('T')[0];
+
+// ── 「誰と行ったか」ボタン ──
+let selectedWho = '';
+document.querySelectorAll('.who-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    selectedWho = btn.dataset.who;
+    document.querySelectorAll('.who-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+  });
+});
+
+// ── 星UI ──
+function buildStars(wrapId, scoreId, getV, setV) {
+  const el = document.getElementById(wrapId); el.innerHTML='';
+  for (let i=1;i<=5;i++) {
+    const s=document.createElement('span'); s.className='star'+(i<=getV()?' on':''); s.textContent='★';
+    s.addEventListener('click',()=>{setV(i);buildStars(wrapId,scoreId,getV,setV);});
+    el.appendChild(s);
+  }
+  document.getElementById(scoreId).textContent=getV()?`${getV()}/5`:'';
+}
+function refreshStars(){buildStars('stars-me','score-me',()=>starsMe,v=>{starsMe=v;});buildStars('stars-sp','score-sp',()=>starsSp,v=>{starsSp=v;});}
+refreshStars();
+
+// ── ピンのSVG形状を生成する関数 ──
+// who（誰と行ったか）によって形状を変える
+// ・tontin（とんちん）→ 丸（circle）
+// ・tantan（たんたん）→ ひし形（diamond/rotated square）
+// ・futari（ふたり）  → 星（star）
+// color：ジャンルカラー、emoji：ジャンル絵文字
+function makePinSvg(who, color, emoji) {
+  const size = 42;
+  // SVGを文字列で組み立てる。形状ごとにSVGタグが異なる。
+  let shape = '';
+  if (who === 'tontin') {
+    // 丸：circle要素。cx,cy=中心座標、r=半径
+    shape = `<circle cx="21" cy="21" r="19" fill="${color}" stroke="white" stroke-width="3"/>`;
+  } else if (who === 'tantan') {
+    // ひし形：正方形を45度回転させる（transform="rotate(45,...)"）
+    shape = `<rect x="8" y="8" width="26" height="26" rx="3" fill="${color}" stroke="white" stroke-width="3" transform="rotate(45 21 21)"/>`;
+  } else {
+    // 星：5角形の座標をpolygonで描く
+    // 数値は中心(21,21)、外半径18、内半径7の5角星の頂点座標
+    const pts = [];
+    for (let i=0;i<10;i++){
+      const r=i%2===0?18:8, a=(i*36-90)*Math.PI/180;
+      pts.push(`${21+r*Math.cos(a)},${21+r*Math.sin(a)}`);
+    }
+    shape = `<polygon points="${pts.join(' ')}" fill="${color}" stroke="white" stroke-width="2.5"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 42 42">${shape}<text x="21" y="25" text-anchor="middle" font-size="14" dominant-baseline="middle">${emoji}</text></svg>`;
+}
+
+// ── 地図の初期化 ──
+function initMap() {
+  if (mapInited) return; mapInited=true;
+  leafletMap = L.map('map',{zoomControl:false}).setView([34.826,137.376],13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',maxZoom:19}).addTo(leafletMap);
+}
+
+// ── 地図ピン描画 ──
+function renderMapPins() {
+  if (!leafletMap) return;
+  mapMarkers.forEach(m=>m.remove()); mapMarkers=[];
+  // mapFilterWho でフィルタリング
+  const filtered = allData.filter(e => e.lat && e.lng && (mapFilterWho==='all'||e.who===mapFilterWho));
+  document.getElementById('sheet-count').textContent=`${filtered.length}件表示`;
+  if (!filtered.length) { renderSheetList([]); return; }
+  const bounds = L.latLngBounds();
+  filtered.forEach(e => {
+    const color = GENRE_COLOR[e.genre]||'#6A6A67';
+    const emoji = GENRE_EMOJI[e.genre]||'🍴';
+    const light = GENRE_LIGHT[e.genre]||'#F2F2F0';
+    const avg   = avgRate(e);
+    const mUrl  = mapUrl(e.name,e.address), nUrl=navUrl(e.name,e.address);
+    const meStr = e.starsMe?`とんちん ${'★'.repeat(e.starsMe)}${'☆'.repeat(5-e.starsMe)}`:'';
+    const spStr = e.starsSp?`たんたん ${'★'.repeat(e.starsSp)}${'☆'.repeat(5-e.starsSp)}`:'';
+    const whoLabel = WHO_LABEL[e.who]||'';
+    const whoColor = WHO_COLOR[e.who]||'#6A6A67';
+    const whoBg    = WHO_BG[e.who]||'#F2F2F0';
+    // SVG形状でカスタムアイコンを作る
+    const svgStr = makePinSvg(e.who||'futari', color, emoji);
+    const icon = L.divIcon({
+      className:'',
+      // btoa：文字列をBase64エンコードする組み込み関数
+      // SVGをそのままHTMLに入れると特殊文字でエラーになるのでBase64化する
+      html:`<img src="data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(svgStr)))}" width="42" height="42" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,.3))">`,
+      iconSize:[42,42], iconAnchor:[21,21], popupAnchor:[0,-24]
+    });
+    const marker = L.marker([e.lat,e.lng],{icon}).addTo(leafletMap);
+    marker.bindPopup(`
+      <div class="popup-inner">
+        <div class="popup-name">${esc(e.name)}</div>
+        <div class="popup-badges">
+          ${e.genre?`<span class="popup-genre" style="background:${light};color:${color}">${esc(e.genre)}</span>`:''}
+          ${whoLabel?`<span class="popup-who" style="background:${whoBg};color:${whoColor}">${whoLabel}</span>`:''}
+        </div>
+        <div class="popup-row">📅 ${(e.date||'').replace(/-/g,'/')}</div>
+        <div class="popup-row">💴 ¥${(e.price||0).toLocaleString()}</div>
+        ${meStr?`<div class="popup-row">${meStr}</div>`:''}
+        ${spStr?`<div class="popup-row">${spStr}</div>`:''}
+        ${avg?`<div class="popup-row">⭐ 平均 ${avg.toFixed(1)}</div>`:''}
+        ${e.note?`<div class="popup-row" style="font-style:italic">📝 ${esc(e.note)}</div>`:''}
+        <div class="popup-actions">
+          <button class="popup-btn map" onclick="window.open('${mUrl}','_blank')">🗺 地図</button>
+          <button class="popup-btn nav" onclick="window.open('${nUrl}','_blank')">🚗 ナビ</button>
+        </div>
+      </div>
+    `,{maxWidth:260});
+    mapMarkers.push(marker);
+    bounds.extend([e.lat,e.lng]);
+  });
+  renderSheetList(filtered);
+  setTimeout(()=>leafletMap.invalidateSize(),100);
+}
+
+function renderSheetList(items) {
+  const el=document.getElementById('sheet-list');
+  if (!items.length){el.innerHTML='<div class="empty" style="padding:24px 0">住所を登録するとここに表示されます</div>';return;}
+  el.innerHTML=items.map(e=>{
+    const color=GENRE_COLOR[e.genre]||'#6A6A67', avg=avgRate(e);
+    const whoColor=WHO_COLOR[e.who]||'#888', whoBg=WHO_BG[e.who]||'#EEE';
+    const whoLabel=WHO_LABEL[e.who]||'';
+    const mUrl=mapUrl(e.name,e.address), nUrl=navUrl(e.name,e.address);
+    return `<div style="display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border);">
+      <div style="width:42px;height:42px;flex-shrink:0;display:flex;align-items:center;justify-content:center;">
+        <img src="data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(makePinSvg(e.who||'futari',color,GENRE_EMOJI[e.genre]||'🍴'))))}" width="38" height="38">
+      </div>
+      <div style="flex:1;min-width:0;">
+        <div style="font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.name)}</div>
+        <div style="font-size:11px;color:var(--text3);margin-top:2px;display:flex;gap:6px;align-items:center;">
+          ${whoLabel?`<span style="background:${whoBg};color:${whoColor};padding:1px 6px;border-radius:10px;font-weight:700;">${whoLabel}</span>`:''}
+          <span>${(e.date||'').replace(/-/g,'/')}　¥${(e.price||0).toLocaleString()}${avg?`　⭐${avg.toFixed(1)}`:''}</span>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button onclick="window.open('${mUrl}','_blank')" style="padding:6px 8px;border-radius:8px;border:none;background:#EDF3FD;color:#2A6ED4;font-size:11px;font-weight:700;font-family:'Noto Sans JP',sans-serif;cursor:pointer;">🗺</button>
+        <button onclick="window.open('${nUrl}','_blank')" style="padding:6px 8px;border-radius:8px;border:none;background:#EEF6F2;color:#3A7D5A;font-size:11px;font-weight:700;font-family:'Noto Sans JP',sans-serif;cursor:pointer;">🚗</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── 地図上の絞り込みチップ ──
+document.querySelectorAll('.map-chip').forEach(chip=>{
+  chip.addEventListener('click',()=>{
+    mapFilterWho=chip.dataset.who;
+    document.querySelectorAll('.map-chip').forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active');
+    renderMapPins();
+  });
+});
+
+// ── ボトムシート開閉 ──
+let sheetOpen=false;
+document.getElementById('sheet-handle').addEventListener('click',()=>{
+  sheetOpen=!sheetOpen;
+  document.getElementById('bottom-sheet').classList.toggle('open',sheetOpen);
+  if(leafletMap)leafletMap.invalidateSize();
+});
+
+// ── 地図GPSボタン ──
+document.getElementById('gps-map-btn').addEventListener('click',()=>{
+  if(!navigator.geolocation){showToast('位置情報が使用できません');return;}
+  showToast('現在地を取得中...');
+  navigator.geolocation.getCurrentPosition(pos=>{
+    currentPos={lat:pos.coords.latitude,lng:pos.coords.longitude};
+    if(currentPosMarker)currentPosMarker.remove();
+    currentPosMarker=L.circleMarker([currentPos.lat,currentPos.lng],{radius:10,fillColor:'#2A6ED4',color:'white',weight:3,fillOpacity:1}).addTo(leafletMap).bindPopup('現在地');
+    leafletMap.setView([currentPos.lat,currentPos.lng],14);
+    document.getElementById('gps-map-btn').classList.add('active');
+    showToast('✓ 現在地を取得しました');
+  },err=>{
+    const m={1:'位置情報の許可が必要です',2:'取得できません',3:'タイムアウト'}[err.code]||'エラー';
+    showToast(`⚠ ${m}`);
+  },{enableHighAccuracy:true,timeout:10000,maximumAge:60000});
+});
+
+// ── 全体表示ボタン ──
+document.getElementById('fit-btn').addEventListener('click',()=>{
+  const pts=allData.filter(e=>e.lat&&e.lng);
+  if(!pts.length){showToast('住所登録済みのお店がありません');return;}
+  leafletMap.fitBounds(L.latLngBounds(pts.map(e=>[e.lat,e.lng])),{padding:[40,40]});
+});
+
+// ── 一覧の絞り込みチップ ──
+// event.target.closest('.chip') でクリックされたチップを特定する
+document.querySelectorAll('.chip').forEach(chip=>{
+  chip.addEventListener('click',()=>{
+    const f=chip.dataset.filter, v=chip.dataset.val;
+    // 同じfilterグループのチップを全部非アクティブにしてから選択したものをアクティブに
+    document.querySelectorAll(`.chip[data-filter="${f}"]`).forEach(c=>c.classList.remove('active'));
+    chip.classList.add('active');
+    if(f==='who')    filterWho=v;
+    if(f==='genre')  filterGenre=v;
+    if(f==='rating') filterRating=v;
+    renderList();
+  });
+});
+
+// ── GoogleマップURL ──
+function mapUrl(name,address){return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address?`${name} ${address}`:name)}`;}
+function navUrl(name,address){
+  const dest=address?`${name} ${address}`:name;
+  let url=`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving&dir_action=navigate`;
+  if(currentPos)url+=`&origin=${currentPos.lat},${currentPos.lng}`;
+  return url;
+}
+
+// ── ジオコーディング（住所→座標） ──
+async function geocode(address){
+  if(!address.trim())return null;
+  try{
+    const res=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(address)}&format=json&limit=1&countrycodes=jp`,{headers:{'User-Agent':'HattoriGaisyokuApp/1.0'}});
+    const data=await res.json();
+    if(!data.length)return null;
+    return{lat:parseFloat(data[0].lat),lng:parseFloat(data[0].lon)};
+  }catch{return null;}
+}
+
+// ── データ追加 ──
+document.getElementById('btn-add').addEventListener('click',async()=>{
+  const name=document.getElementById('f-name').value.trim();
+  const price=parseInt(document.getElementById('f-price').value);
+  const address=document.getElementById('f-address').value.trim();
+  if(!selectedWho){showToast('誰と行ったか選んでください');return;}
+  if(!name){showToast('店名を入力してください');return;}
+  if(!price){showToast('金額を入力してください');return;}
+  const btn=document.getElementById('btn-add');
+  btn.disabled=true;
+  let coords=null;
+  if(address){btn.textContent='住所を検索中...';coords=await geocode(address);if(!coords)showToast('⚠ 住所が見つかりませんでした');}
+  btn.textContent='保存中...';
+  try{
+    await addDoc(eatsColl,{
+      name,price,address,
+      who:selectedWho,
+      genre:document.getElementById('f-genre').value,
+      date:document.getElementById('f-date').value,
+      starsMe:starsMe||null,starsSp:starsSp||null,
+      note:document.getElementById('f-note').value.trim(),
+      lat:coords?.lat||null,lng:coords?.lng||null,
+      createdAt:serverTimestamp()
+    });
+    ['f-name','f-price','f-note','f-address'].forEach(id=>document.getElementById(id).value='');
+    starsMe=0;starsSp=0;refreshStars();
+    selectedWho='';
+    document.querySelectorAll('.who-btn').forEach(b=>b.classList.remove('active'));
+    showToast('✓ 追加しました！');
+  }catch(e){showToast('エラーが発生しました');console.error(e);}
+  btn.disabled=false;btn.textContent='追加する';
+});
+
+document.getElementById('search').addEventListener('input',renderList);
+document.getElementById('sort-by').addEventListener('change',renderList);
+
+// ── タブ切り替え ──
+document.querySelectorAll('.tab').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const name=btn.dataset.tab;
+    document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+    document.getElementById('page-map').classList.remove('active');
+    document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    if(name==='map'){
+      document.getElementById('page-map').classList.add('active');
+      initMap(); renderMapPins();
+      setTimeout(()=>leafletMap&&leafletMap.invalidateSize(),150);
+    }else{
+      document.getElementById('page-'+name).classList.add('active');
+      if(name==='graph')renderGraphs();
+    }
+  });
+});
+
+document.querySelectorAll('.gtab').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    graphMode=btn.dataset.mode;
+    document.querySelectorAll('.gtab').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const lbl=graphMode==='week'?'週別':'月別';
+    document.getElementById('chart1-title').textContent=`${lbl} 合計金額`;
+    document.getElementById('chart2-title').textContent=`${lbl} 平均評価`;
+    renderGraphs();
+  });
+});
+
+// ── リアルタイム同期 ──
+const q=query(eatsColl,orderBy('createdAt','desc'));
+onSnapshot(q,snap=>{
+  allData=snap.docs.map(d=>({id:d.id,...d.data()}));
+  updateStats();renderList();
+  if(document.getElementById('page-map').classList.contains('active'))renderMapPins();
+  if(document.getElementById('page-graph').classList.contains('active'))renderGraphs();
+  document.getElementById('status-dot').classList.add('online');
+  document.getElementById('status-txt').textContent='ふたりで共有中';
+},err=>{document.getElementById('status-txt').textContent='オフライン';console.error(err);});
+
+function updateStats(){
+  const total=allData.reduce((s,e)=>s+(e.price||0),0);
+  document.getElementById('st-count').textContent=allData.length;
+  document.getElementById('st-avg').textContent=allData.length?'¥'+Math.round(total/allData.length).toLocaleString():'—';
+  const rates=allData.map(avgRate).filter(v=>v>0);
+  document.getElementById('st-rate').textContent=rates.length?(rates.reduce((a,b)=>a+b,0)/rates.length).toFixed(1)+'★':'—';
+}
+
+// ── 一覧描画（全フィルター適用） ──
+function renderList(){
+  const kw=document.getElementById('search').value.toLowerCase();
+  const sort=document.getElementById('sort-by').value;
+  let list=allData.filter(e=>{
+    // テキスト検索
+    if(kw&&!(e.name||'').toLowerCase().includes(kw)&&!(e.genre||'').toLowerCase().includes(kw)&&!(e.address||'').toLowerCase().includes(kw))return false;
+    // 誰と行ったかフィルター
+    if(filterWho!=='all'&&e.who!==filterWho)return false;
+    // ジャンルフィルター
+    if(filterGenre!=='all'&&e.genre!==filterGenre)return false;
+    // 評価フィルター（平均評価が指定値以上かチェック）
+    if(filterRating!=='all'){
+      const avg=avgRate(e);
+      if(avg<parseFloat(filterRating))return false;
+    }
+    return true;
+  });
+  list.sort((a,b)=>{
+    if(sort==='price-d')return(b.price||0)-(a.price||0);
+    if(sort==='price-a')return(a.price||0)-(b.price||0);
+    if(sort==='rating') return avgRate(b)-avgRate(a);
+    return 0;
+  });
+  document.getElementById('list-count').textContent=`${list.length}件表示（全${allData.length}件）`;
+  const el=document.getElementById('entries');
+  if(!list.length){el.innerHTML='<div class="empty">該当なし</div>';return;}
+  el.innerHTML=list.map(e=>{
+    const gc=GENRE_CLASS[e.genre]||'g-other', avg=avgRate(e);
+    const meStr=e.starsMe?`とんちん ${'★'.repeat(e.starsMe)}${'☆'.repeat(5-e.starsMe)}`:'';
+    const spStr=e.starsSp?`たんたん ${'★'.repeat(e.starsSp)}${'☆'.repeat(5-e.starsSp)}`:'';
+    const rStr=[meStr,spStr].filter(Boolean).join('<br>');
+    const whoLabel=WHO_LABEL[e.who]||'', whoColor=WHO_COLOR[e.who]||'#888', whoBg=WHO_BG[e.who]||'#EEE';
+    return `<div class="entry ${gc}">
+      <button class="del-btn" data-id="${e.id}">×</button>
+      <div class="entry-top">
+        <div class="entry-body">
+          <div class="entry-name-row">
+            <span class="entry-name">${esc(e.name)}</span>
+            ${e.genre?`<span class="entry-genre">${esc(e.genre)}</span>`:''}
+            ${whoLabel?`<span class="entry-who ${e.who||''}">${e.who==='tontin'?'●':e.who==='tantan'?'◆':'★'} ${whoLabel}</span>`:''}
+          </div>
+          ${e.address?`<div class="entry-date" style="margin-top:3px;">📍 ${esc(e.address)}</div>`:''}
+          <div class="entry-date">${(e.date||'').replace(/-/g,'/')}</div>
+          ${rStr?`<div class="entry-stars">${rStr}</div>`:''}
+          ${e.note?`<div class="entry-note">${esc(e.note)}</div>`:''}
+        </div>
+        <div class="entry-right">
+          <div class="entry-price">¥${(e.price||0).toLocaleString()}</div>
+          ${avg?`<div class="entry-avg">${avg.toFixed(1)}★</div>`:''}
+        </div>
+      </div>
+      <div class="entry-actions">
+        <button class="action-btn map-btn" data-url="${mapUrl(e.name,e.address)}"><span class="btn-icon">🗺</span>地図で見る</button>
+        <button class="action-btn nav-btn" data-url="${navUrl(e.name,e.address)}"><span class="btn-icon">🚗</span>ナビ開始</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('entries').addEventListener('click',async e=>{
+  const del=e.target.closest('.del-btn');
+  if(del){if(!confirm('削除しますか？'))return;await deleteDoc(doc(db,'eats',del.dataset.id));showToast('削除しました');return;}
+  const ab=e.target.closest('.action-btn');
+  if(ab?.dataset.url)window.open(ab.dataset.url,'_blank');
+});
+
+// ── グラフ（「誰と」グラフを追加） ──
+function renderGraphs(){
+  if(!allData.length)return;
+  function periodKey(ds){
+    if(!ds)return'不明';const d=new Date(ds);
+    if(graphMode==='month')return ds.slice(0,7);
+    const jan1=new Date(d.getFullYear(),0,1),week=Math.ceil(((d-jan1)/86400000+jan1.getDay()+1)/7);
+    return`${d.getFullYear()}-W${String(week).padStart(2,'0')}`;
+  }
+  const map={};
+  allData.forEach(e=>{const k=periodKey(e.date);if(!map[k])map[k]={total:0,rateSum:0,rateCount:0};map[k].total+=(e.price||0);const r=avgRate(e);if(r>0){map[k].rateSum+=r;map[k].rateCount++;}});
+  const keys=Object.keys(map).sort(),labels=keys.map(k=>graphMode==='month'?k:k.replace('-W','W'));
+  const prices=keys.map(k=>map[k].total),ratings=keys.map(k=>map[k].rateCount?+(map[k].rateSum/map[k].rateCount).toFixed(2):null);
+  const baseOpts={responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false},ticks:{font:{size:11},color:'#ABABAB'}},y:{grid:{color:'#F0EDE8'},ticks:{font:{size:11},color:'#ABABAB'}}}};
+  if(chartPrice)chartPrice.destroy();
+  chartPrice=new Chart(document.getElementById('chart-price'),{type:'bar',data:{labels,datasets:[{data:prices,backgroundColor:'#D4572A88',borderColor:'#D4572A',borderWidth:2,borderRadius:6}]},options:{...baseOpts,scales:{...baseOpts.scales,y:{...baseOpts.scales.y,ticks:{...baseOpts.scales.y.ticks,callback:v=>'¥'+v.toLocaleString()}}}}});
+  if(chartRate)chartRate.destroy();
+  chartRate=new Chart(document.getElementById('chart-rate'),{type:'line',data:{labels,datasets:[{data:ratings,borderColor:'#F5A623',backgroundColor:'#F5A62318',pointBackgroundColor:'#F5A623',pointRadius:5,tension:0.3,fill:true,spanGaps:true}]},options:{...baseOpts,scales:{...baseOpts.scales,y:{...baseOpts.scales.y,min:0,max:5,ticks:{...baseOpts.scales.y.ticks,callback:v=>v+'★'}}}}});
+  // 「誰と行ったか」別の合計金額グラフ
+  const whoMap={tontin:0,tantan:0,futari:0};
+  allData.forEach(e=>{if(e.who&&whoMap[e.who]!==undefined)whoMap[e.who]+=(e.price||0);});
+  if(chartWho)chartWho.destroy();
+  chartWho=new Chart(document.getElementById('chart-who'),{
+    type:'bar',
+    data:{labels:['● とんちん','◆ たんたん','★ ふたり'],datasets:[{data:[whoMap.tontin,whoMap.tantan,whoMap.futari],backgroundColor:['#2A6ED488','#D4572A88','#C98A1088'],borderColor:['#2A6ED4','#D4572A','#C98A10'],borderWidth:2,borderRadius:6}]},
+    options:{...baseOpts,scales:{...baseOpts.scales,y:{...baseOpts.scales.y,ticks:{...baseOpts.scales.y.ticks,callback:v=>'¥'+v.toLocaleString()}}}}
+  });
+  const gm={};allData.forEach(e=>{const g=e.genre||'その他';gm[g]=(gm[g]||0)+(e.price||0);});
+  const gk=Object.keys(gm);
+  if(chartGenre)chartGenre.destroy();
+  chartGenre=new Chart(document.getElementById('chart-genre'),{type:'doughnut',data:{labels:gk,datasets:[{data:gk.map(k=>gm[k]),backgroundColor:gk.map(k=>GENRE_COLOR[k]||'#888'),borderWidth:2,borderColor:'#FFF'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,position:'bottom',labels:{font:{size:11},color:'#6A6A67',boxWidth:12,padding:10}}}}});
+}
+
+function avgRate(e){const v=[e.starsMe,e.starsSp].filter(x=>x);return v.length?v.reduce((a,b)=>a+b,0)/v.length:0;}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),2500);}
+</script>
+</body>
+</html>
